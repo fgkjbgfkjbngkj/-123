@@ -2,6 +2,7 @@
 
   python run_once.py poll   — ответить на команды, пришедшие с прошлого запуска
   python run_once.py daily  — разослать утренний отчёт всем из ALLOWED_CHAT_IDS
+  python run_once.py summary — разослать сводку Claude из файла claude_summary.md
 
 Бот не работает постоянно, поэтому ответ на команду приходит
 в течение нескольких минут (по расписанию проверки).
@@ -133,6 +134,42 @@ def daily():
         time.sleep(0.5)
 
 
+SUMMARY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "claude_summary.md")
+
+
+def chunks(text: str, size: int = 3900):
+    """Telegram принимает до 4096 символов: режем по строкам."""
+    part = ""
+    for line in text.splitlines(keepends=True):
+        if len(part) + len(line) > size and part:
+            yield part
+            part = ""
+        part += line
+    if part.strip():
+        yield part
+
+
+def summary():
+    if not ALLOWED:
+        print("ALLOWED_CHAT_IDS пуст — некому отправлять")
+        return
+    try:
+        text = open(SUMMARY_FILE, encoding="utf-8").read().strip()
+    except FileNotFoundError:
+        print("claude_summary.md не найден")
+        return
+    if not text:
+        return
+    text = "🧠 Аналитика Claude\n\n" + text
+    for chat in ALLOWED:
+        for part in chunks(text):
+            try:
+                send(chat, part, html=False)
+            except Exception as e:
+                print(f"не отправлено в {chat}: {e}")
+            time.sleep(0.5)
+
+
 if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else "poll"
-    {"poll": poll, "daily": daily}[mode]()
+    {"poll": poll, "daily": daily, "summary": summary}[mode]()
