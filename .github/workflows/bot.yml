@@ -1,17 +1,14 @@
 name: FRHC bot
 
 on:
-  schedule:
-    - cron: "*/5 * * * *"     # каждые 5 минут — ответы на команды
-    - cron: "40 3 * * 2-6"    # 08:40 по Кызылорде (03:40 UTC), вт–сб — утренний отчёт
   workflow_dispatch:
     inputs:
       mode:
         description: "poll или daily"
-        default: "daily"
+        default: "poll"
 
 concurrency:
-  group: frhc-${{ github.event.schedule || github.event.inputs.mode }}
+  group: frhc-${{ github.event.inputs.mode }}
   cancel-in-progress: false
 
 jobs:
@@ -34,11 +31,4 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           ALLOWED_CHAT_IDS: ${{ secrets.ALLOWED_CHAT_IDS }}
           SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            python run_once.py "${{ github.event.inputs.mode }}"
-          elif [ "${{ github.event.schedule }}" = "40 3 * * 2-6" ]; then
-            python run_once.py daily
-          else
-            python run_once.py poll
-          fi
+        run: python run_once.py "${{ github.event.inputs.mode }}"
