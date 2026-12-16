@@ -172,4 +172,8 @@ def summary():
 
 if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else "poll"
+    if mode == "newscheck":  # проверка новостей в логе, без отправки в Telegram
+        for n in A.fetch_news(SEC_UA):
+            print(("SEC" if n.primary else "KZ " if n.kz else "WLD"), n.date, n.source, "|", n.title)
+        sys.exit(0)
     {"poll": poll, "daily": daily, "summary": summary}[mode]()

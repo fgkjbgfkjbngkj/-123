@@ -12,6 +12,7 @@ import math
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from html import escape
+from urllib.parse import quote
 
 import numpy as np
 import pandas as pd
@@ -189,48 +190,71 @@ class NewsItem:
     link: str
     source: str
     primary: bool  # первоисточник (SEC / компания)
+    kz: bool = False  # казахстанское СМИ
 
 
 SEC_FEED = ("https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=0000924805"
             "&type=&dateb=&owner=include&count=20&output=atom")
 GNEWS_FEED = "https://news.google.com/rss/search?q=%22Freedom+Holding%22+OR+FRHC&hl=en-US&gl=US&ceid=US:en"
+KZ_SITES = ("kursiv.media", "forbes.kz", "tengrinews.kz", "lsm.kz", "inbusiness.kz",
+            "kapital.kz", "zakon.kz", "informburo.kz", "ranking.kz", "dknews.kz")
+KZ_QUERY = ('(Freedom OR Фридом OR Турлов OR FRHC) ('
+            + " OR ".join(f"site:{d}" for d in KZ_SITES) + ")")
+KZ_FEED = ("https://news.google.com/rss/search?q=" + quote(KZ_QUERY)
+           + "&hl=ru&gl=KZ&ceid=KZ:ru")
+KZ_RELEVANT = ("freedom", "фридом", "турлов", "frhc")
 LAWFIRM_WORDS = ("investigation", "class action", "investor alert", "investors who", "deadline",
                  "rosen", "pomerantz", "bfa law", "faruqi", "glancy", "hagens", "kaplan fox", "levi & korsinsky")
 
 
-def fetch_news(user_agent: str, limit: int = 6) -> list[NewsItem]:
+def _gnews(url: str, kz: bool, need: int, must: tuple[str, ...] = ()) -> list[NewsItem]:
+    import feedparser
+
+    out: list[NewsItem] = []
+    seen = set()
+    for e in feedparser.parse(url).entries:
+        title = e.get("title", "")
+        low = title.lower()
+        if any(w in low for w in LAWFIRM_WORDS):
+            continue  # реклама юрфирм — не новость
+        if must and not any(w in low for w in must):
+            continue  # не про Freedom
+        key = low[:60]
+        if key in seen:
+            continue
+        seen.add(key)
+        dt = e.get("published_parsed")
+        date = datetime(*dt[:6]).strftime("%Y-%m-%d") if dt else ""
+        src = e.get("source", {}).get("title", "СМИ") if isinstance(e.get("source"), dict) else "СМИ"
+        out.append(NewsItem(date, title, e.get("link", ""), src, False, kz))
+        if len(out) >= need:
+            break
+    return out
+
+
+def fetch_news(user_agent: str, limit: int = 6, limit_kz: int = 4) -> list[NewsItem]:
     import feedparser
     import requests
 
-    items: list[NewsItem] = []
+    world: list[NewsItem] = []
     try:
         r = requests.get(SEC_FEED, headers={"User-Agent": user_agent}, timeout=20)
         for e in feedparser.parse(r.content).entries[:5]:
-            items.append(NewsItem((e.get("updated") or "")[:10], e.get("title", ""), e.get("link", ""), "SEC EDGAR", True))
+            world.append(NewsItem((e.get("updated") or "")[:10], e.get("title", ""), e.get("link", ""), "SEC EDGAR", True))
     except Exception:
         pass
     try:
-        feed = feedparser.parse(GNEWS_FEED)
-        seen = set()
-        for e in feed.entries:
-            title = e.get("title", "")
-            low = title.lower()
-            if any(w in low for w in LAWFIRM_WORDS):
-                continue  # реклама юрфирм — не новость
-            key = low[:60]
-            if key in seen:
-                continue
-            seen.add(key)
-            dt = e.get("published_parsed")
-            date = datetime(*dt[:6]).strftime("%Y-%m-%d") if dt else ""
-            src = e.get("source", {}).get("title", "СМИ") if isinstance(e.get("source"), dict) else "СМИ"
-            items.append(NewsItem(date, title, e.get("link", ""), src, False))
-            if len(items) >= limit + 5:
-                break
+        world += _gnews(GNEWS_FEED, False, limit + 5)
     except Exception:
         pass
-    items.sort(key=lambda x: x.date, reverse=True)
-    return items[:limit]
+    kz: list[NewsItem] = []
+    try:
+        kz = _gnews(KZ_FEED, True, limit_kz + 6, KZ_RELEVANT)
+    except Exception:
+        pass
+    world.sort(key=lambda x: x.date, reverse=True)
+    kz.sort(key=lambda x: x.date, reverse=True)
+    return world[:limit] + kz[:limit_kz]
 
 
 # ---------- сборка отчёта ----------
@@ -289,9 +313,9 @@ def build_report(symbol: str, df: pd.DataFrame, iv: ImpliedVol, info: dict,
 
     if section in ("full", "news") and news is not None:
         if news:
-            lines = ["\n📰 <b>Новости</b> (✅ первоисточник, 📎 СМИ; реклама юрфирм отфильтрована)"]
+            lines = ["\n📰 <b>Новости</b> (✅ первоисточник, 📎 мировые СМИ, 🇰🇿 казахстанские СМИ; реклама юрфирм отфильтрована)"]
             for n in news:
-                mark = "✅" if n.primary else "📎"
+                mark = "✅" if n.primary else "🇰🇿" if n.kz else "📎"
                 title = escape(n.title)
                 link = n.link if n.link.startswith(("https://", "http://")) else ""
                 lines.append(f"{mark} {n.date} — " + (f'<a href="{escape(link)}">{title}</a>' if link else title)
