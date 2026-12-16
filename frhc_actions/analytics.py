@@ -203,7 +203,7 @@ KZ_QUERY = ('(Freedom OR Фридом OR Турлов OR FRHC) ('
 KZ_FEED = ("https://news.google.com/rss/search?q=" + quote(KZ_QUERY)
            + "&hl=ru&gl=KZ&ceid=KZ:ru")
 KZ_RELEVANT = ("freedom", "фридом", "турлов", "frhc")
-LAWFIRM_WORDS = ("investigation", "class action", "investor alert", "investors who", "deadline",
+LAWFIRM_WORDS = ("investigation", "investigating", "berger montague", "shareholder alert", "class action", "investor alert", "investors who", "deadline",
                  "rosen", "pomerantz", "bfa law", "faruqi", "glancy", "hagens", "kaplan fox", "levi & korsinsky")
 
 
